@@ -13,57 +13,62 @@ def host(parts):
 @app.route('/search')
 def search_image():
     query = request.args.get('q', 'cute cat')
-    size = int(request.args.get('size', 48))
+    size = int(request.args.get('size', 64))
     urls = []
     errors = []
 
     try:
-        wiki_url = "https://" + host(["commons", ".", "wikimedia", ".", "org"]) + "/w/api.php"
+        q_enc = urllib.parse.quote(query)
+        bing_url = "https://www." + host(["bing", ".", "com"]) + f"/images/search?q={q_enc}&first=1"
         r = requests.get(
-            wiki_url,
-            params={
-                "action": "query",
-                "generator": "search",
-                "gsrsearch": f"filetype:bitmap {query}",
-                "gsrnamespace": 6,
-                "gsrlimit": 6,
-                "prop": "imageinfo",
-                "iiprop": "url",
-                "iiurlwidth": 200,
-                "format": "json"
+            bing_url,
+            headers={
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+                "Accept-Language": "en-US,en;q=0.9"
             },
-            headers={"User-Agent": "SpikeRobloxBot/1.0 (https://roblox.com)"},
             timeout=6
         )
-        if r.status_code == 200:
-            pages = r.json().get("query", {}).get("pages", {})
-            for p in pages.values():
-                info = p.get("imageinfo", [{}])[0]
-                u = info.get("thumburl") or info.get("url")
-                if u:
-                    urls.append(u)
-        else:
-            errors.append(f"wiki:{r.status_code}")
+        found = re.findall(r'murl&quot;:&quot;(https?://[^&]+?)&quot;', r.text)
+        urls.extend(found[:8])
     except Exception as e:
-        errors.append(f"wiki_err:{e}")
+        errors.append(f"bing_err:{e}")
 
     if not urls:
         try:
-            q_enc = urllib.parse.quote(query)
-            bing_url = "https://www." + host(["bing", ".", "com"]) + f"/images/search?q={q_enc}&first=1"
+            wiki_url = "https://" + host(["commons", ".", "wikimedia", ".", "org"]) + "/w/api.php"
             r = requests.get(
-                bing_url,
-                headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"},
+                wiki_url,
+                params={
+                    "action": "query",
+                    "generator": "search",
+                    "gsrsearch": f"filetype:bitmap {query}",
+                    "gsrnamespace": 6,
+                    "gsrlimit": 6,
+                    "prop": "imageinfo",
+                    "iiprop": "url",
+                    "iiurlwidth": 250,
+                    "format": "json"
+                },
+                headers={"User-Agent": "SpikeRobloxBot/1.0 (https://roblox.com)"},
                 timeout=6
             )
-            found = re.findall(r'murl&quot;:&quot;(https?://[^&]+?)&quot;', r.text)
-            urls.extend(found[:6])
+            if r.status_code == 200:
+                pages = r.json().get("query", {}).get("pages", {})
+                for p in pages.values():
+                    info = p.get("imageinfo", [{}])[0]
+                    u = info.get("thumburl") or info.get("url")
+                    if u:
+                        urls.append(u)
         except Exception as e:
-            errors.append(f"bing_err:{e}")
+            errors.append(f"wiki_err:{e}")
 
     for img_url in urls:
         try:
-            resp = requests.get(img_url, headers={"User-Agent": "SpikeRobloxBot/1.0 (https://roblox.com)"}, timeout=5)
+            resp = requests.get(
+                img_url,
+                headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"},
+                timeout=5
+            )
             if resp.status_code != 200:
                 continue
             img = Image.open(BytesIO(resp.content)).convert('RGB')
