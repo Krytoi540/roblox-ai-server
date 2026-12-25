@@ -1,6 +1,6 @@
 from flask import Flask, request, jsonify
 import requests
-from PIL import Image
+from PIL import Image, ImageEnhance
 from io import BytesIO
 import urllib.parse
 import re
@@ -13,7 +13,8 @@ def host(parts):
 @app.route('/search')
 def search_image():
     query = request.args.get('q', 'cute cat')
-    size = int(request.args.get('size', 64))
+    size = int(request.args.get('size', 96))
+    size = max(16, min(size, 128))
     urls = []
     errors = []
 
@@ -79,7 +80,9 @@ def search_image():
             if resp.status_code != 200:
                 continue
             img = Image.open(BytesIO(resp.content)).convert('RGB')
-            img = img.resize((size, size), Image.Resampling.BILINEAR)
+            img = img.resize((size, size), Image.Resampling.LANCZOS)
+            img = ImageEnhance.Sharpness(img).enhance(1.35)
+            img = ImageEnhance.Contrast(img).enhance(1.08)
 
             pixels = []
             for y in range(size):
