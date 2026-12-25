@@ -2,34 +2,41 @@ from flask import Flask, request, jsonify
 import requests
 from PIL import Image
 from io import BytesIO
+import urllib.parse
 import re
 
 app = Flask(__name__)
 
-HEADERS = {
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
-}
-
-def search_urls(query):
+@app.route('/search')
+def search_image():
+    query = request.args.get('q', 'cute cat')
+    size = int(request.args.get('size', 48))
     urls = []
-    # 1. Openverse API
+    errors = []
+
+    # 1. Openverse API (требует уникальный User-Agent приложения, не браузера)
     try:
-        u1 = "https://" + "api.openverse.org" + "/v1/images/"
-        r = requests.get(u1, params={"q": query, "page_size": 5}, headers=HEADERS, timeout=5)
+        r = requests.get(
+            "https://openverse.org",
+            params={"q": query, "page_size": 5},
+            headers={"User-Agent": "SpikeRobloxApp/1.0"},
+            timeout=6
+        )
         if r.status_code == 200:
             for item in r.json().get("results", []):
                 u = item.get("thumbnail") or item.get("url")
                 if u:
                     urls.append(u)
-    except Exception:
-        pass
+        else:
+            errors.append(f"openverse:{r.status_code}")
+    except Exception as e:
+        errors.append(f"openverse_err:{e}")
 
     # 2. Wikimedia Commons API
     if not urls:
         try:
-            u2 = "https://" + "commons.wikimedia.org" + "/w/api.php"
             r = requests.get(
-                u2,
+                "https://wikimedia.org",
                 params={
                     "action": "query",
                     "generator": "search",
@@ -41,39 +48,38 @@ def search_urls(query):
                     "iiurlwidth": 200,
                     "format": "json"
                 },
-                headers={"User-Agent": "RobloxPixelBot/1.0"},
-                timeout=5
+                headers={"User-Agent": "SpikeRobloxApp/1.0 (https://roblox.com)"},
+                timeout=6
             )
-            pages = r.json().get("query", {}).get("pages", {})
-            for p in pages.values():
-                info = p.get("imageinfo", [{}])[0]
-                u = info.get("thumburl") or info.get("url")
-                if u:
-                    urls.append(u)
-        except Exception:
-            pass
+            if r.status_code == 200:
+                pages = r.json().get("query", {}).get("pages", {})
+                for p in pages.values():
+                    info = p.get("imageinfo", [{}])[0]
+                    u = info.get("thumburl") or info.get("url")
+                    if u:
+                        urls.append(u)
+            else:
+                errors.append(f"wiki:{r.status_code}")
+        except Exception as e:
+            errors.append(f"wiki_err:{e}")
 
-    # 3. Запасной поиск картинок
+    # 3. Запасной поиск картинок (Bing Images)
     if not urls:
         try:
-            u3 = "https://" + "https://bing.com" + "/images/search"
-            r = requests.get(u3, params={"q": query, "first": 1}, headers=HEADERS, timeout=5)
+            q_enc = urllib.parse.quote(query)
+            r = requests.get(
+                f"https://bing.com{q_enc}&first=1",
+                headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"},
+                timeout=6
+            )
             found = re.findall(r'murl&quot;:&quot;(https?://[^&]+?)&quot;', r.text)
             urls.extend(found[:5])
-        except Exception:
-            pass
+        except Exception as e:
+            errors.append(f"bing_err:{e}")
 
-    return urls
-
-@app.route('/search')
-def search_image():
-    query = request.args.get('q', 'cute cat')
-    size = int(request.args.get('size', 48))
-
-    urls = search_urls(query)
     for img_url in urls:
         try:
-            resp = requests.get(img_url, headers=HEADERS, timeout=5)
+            resp = requests.get(img_url, headers={"User-Agent": "SpikeRobloxApp/1.0"}, timeout=5)
             if resp.status_code != 200:
                 continue
             img = Image.open(BytesIO(resp.content)).convert('RGB')
@@ -86,10 +92,11 @@ def search_image():
                     pixels.append(f"{r:02x}{g:02x}{b:02x}")
 
             return jsonify({"status": "ok", "pixels": "".join(pixels), "size": size})
-        except Exception:
+        except Exception as e:
+            errors.append(f"dl_err:{e}")
             continue
 
-    return jsonify({"status": "error", "message": "Не удалось найти или скачать картинку"})
+    return jsonify({"status": "error", "message": "Failed", "details": errors})
 
 if __name__ == '__main__':
     app.run(host='0.0.0.0', port=10000)
