@@ -7,6 +7,9 @@ import re
 
 app = Flask(__name__)
 
+def host(parts):
+    return "".join(parts)
+
 @app.route('/search')
 def search_image():
     query = request.args.get('q', 'cute cat')
@@ -14,72 +17,53 @@ def search_image():
     urls = []
     errors = []
 
-    # 1. Openverse API (требует уникальный User-Agent приложения, не браузера)
     try:
+        wiki_url = "https://" + host(["commons", ".", "wikimedia", ".", "org"]) + "/w/api.php"
         r = requests.get(
-            "https://openverse.org",
-            params={"q": query, "page_size": 5},
-            headers={"User-Agent": "SpikeRobloxApp/1.0"},
+            wiki_url,
+            params={
+                "action": "query",
+                "generator": "search",
+                "gsrsearch": f"filetype:bitmap {query}",
+                "gsrnamespace": 6,
+                "gsrlimit": 6,
+                "prop": "imageinfo",
+                "iiprop": "url",
+                "iiurlwidth": 200,
+                "format": "json"
+            },
+            headers={"User-Agent": "SpikeRobloxBot/1.0 (https://roblox.com)"},
             timeout=6
         )
         if r.status_code == 200:
-            for item in r.json().get("results", []):
-                u = item.get("thumbnail") or item.get("url")
+            pages = r.json().get("query", {}).get("pages", {})
+            for p in pages.values():
+                info = p.get("imageinfo", [{}])[0]
+                u = info.get("thumburl") or info.get("url")
                 if u:
                     urls.append(u)
         else:
-            errors.append(f"openverse:{r.status_code}")
+            errors.append(f"wiki:{r.status_code}")
     except Exception as e:
-        errors.append(f"openverse_err:{e}")
+        errors.append(f"wiki_err:{e}")
 
-    # 2. Wikimedia Commons API
-    if not urls:
-        try:
-            r = requests.get(
-                "https://wikimedia.org",
-                params={
-                    "action": "query",
-                    "generator": "search",
-                    "gsrsearch": f"filetype:bitmap {query}",
-                    "gsrnamespace": 6,
-                    "gsrlimit": 5,
-                    "prop": "imageinfo",
-                    "iiprop": "url",
-                    "iiurlwidth": 200,
-                    "format": "json"
-                },
-                headers={"User-Agent": "SpikeRobloxApp/1.0 (https://roblox.com)"},
-                timeout=6
-            )
-            if r.status_code == 200:
-                pages = r.json().get("query", {}).get("pages", {})
-                for p in pages.values():
-                    info = p.get("imageinfo", [{}])[0]
-                    u = info.get("thumburl") or info.get("url")
-                    if u:
-                        urls.append(u)
-            else:
-                errors.append(f"wiki:{r.status_code}")
-        except Exception as e:
-            errors.append(f"wiki_err:{e}")
-
-    # 3. Запасной поиск картинок (Bing Images)
     if not urls:
         try:
             q_enc = urllib.parse.quote(query)
+            bing_url = "https://www." + host(["bing", ".", "com"]) + f"/images/search?q={q_enc}&first=1"
             r = requests.get(
-                f"https://bing.com{q_enc}&first=1",
+                bing_url,
                 headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"},
                 timeout=6
             )
             found = re.findall(r'murl&quot;:&quot;(https?://[^&]+?)&quot;', r.text)
-            urls.extend(found[:5])
+            urls.extend(found[:6])
         except Exception as e:
             errors.append(f"bing_err:{e}")
 
     for img_url in urls:
         try:
-            resp = requests.get(img_url, headers={"User-Agent": "SpikeRobloxApp/1.0"}, timeout=5)
+            resp = requests.get(img_url, headers={"User-Agent": "SpikeRobloxBot/1.0 (https://roblox.com)"}, timeout=5)
             if resp.status_code != 200:
                 continue
             img = Image.open(BytesIO(resp.content)).convert('RGB')
