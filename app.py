@@ -2,23 +2,20 @@ from flask import Flask, request, jsonify
 import requests
 from PIL import Image
 from io import BytesIO
+import re
 
 app = Flask(__name__)
 
 HEADERS = {
-    "User-Agent": "RobloxPixelBot/1.0 (contact@example.com)"
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
 }
 
 def search_urls(query):
     urls = []
-    # 1. API Openverse
+    # 1. Openverse API
     try:
-        r = requests.get(
-            "https://openverse.org",
-            params={"q": query, "page_size": 6},
-            headers=HEADERS,
-            timeout=5
-        )
+        u1 = "https://" + "api.openverse.org" + "/v1/images/"
+        r = requests.get(u1, params={"q": query, "page_size": 5}, headers=HEADERS, timeout=5)
         if r.status_code == 200:
             for item in r.json().get("results", []):
                 u = item.get("thumbnail") or item.get("url")
@@ -27,23 +24,24 @@ def search_urls(query):
     except Exception:
         pass
 
-    # 2. API Wikimedia Commons
+    # 2. Wikimedia Commons API
     if not urls:
         try:
+            u2 = "https://" + "commons.wikimedia.org" + "/w/api.php"
             r = requests.get(
-                "https://wikimedia.org",
+                u2,
                 params={
                     "action": "query",
                     "generator": "search",
                     "gsrsearch": f"filetype:bitmap {query}",
                     "gsrnamespace": 6,
-                    "gsrlimit": 6,
+                    "gsrlimit": 5,
                     "prop": "imageinfo",
                     "iiprop": "url",
                     "iiurlwidth": 200,
                     "format": "json"
                 },
-                headers=HEADERS,
+                headers={"User-Agent": "RobloxPixelBot/1.0"},
                 timeout=5
             )
             pages = r.json().get("query", {}).get("pages", {})
@@ -52,6 +50,16 @@ def search_urls(query):
                 u = info.get("thumburl") or info.get("url")
                 if u:
                     urls.append(u)
+        except Exception:
+            pass
+
+    # 3. Запасной поиск картинок
+    if not urls:
+        try:
+            u3 = "https://" + "https://bing.com" + "/images/search"
+            r = requests.get(u3, params={"q": query, "first": 1}, headers=HEADERS, timeout=5)
+            found = re.findall(r'murl&quot;:&quot;(https?://[^&]+?)&quot;', r.text)
+            urls.extend(found[:5])
         except Exception:
             pass
 
