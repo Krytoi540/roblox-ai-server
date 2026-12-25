@@ -6,12 +6,12 @@ from io import BytesIO
 app = Flask(__name__)
 
 HEADERS = {
-    "User-Agent": "RobloxPixelBot/1.0 (https://roblox.com)"
+    "User-Agent": "RobloxPixelBot/1.0 (contact@example.com)"
 }
 
 def search_urls(query):
     urls = []
-    # 1. Поиск через Openverse (открытый поисковик картинок)
+    # 1. API Openverse
     try:
         r = requests.get(
             "https://openverse.org",
@@ -21,14 +21,13 @@ def search_urls(query):
         )
         if r.status_code == 200:
             for item in r.json().get("results", []):
-                if item.get("thumbnail"):
-                    urls.append(item["thumbnail"])
-                elif item.get("url"):
-                    urls.append(item["url"])
+                u = item.get("thumbnail") or item.get("url")
+                if u:
+                    urls.append(u)
     except Exception:
         pass
 
-    # 2. Запасной поиск через Wikimedia Commons
+    # 2. API Wikimedia Commons
     if not urls:
         try:
             r = requests.get(
