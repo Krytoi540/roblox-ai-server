@@ -19,9 +19,9 @@ def search_image():
 
     try:
         q_enc = urllib.parse.quote(query)
-        bing_url = "https://www." + host(["bing", ".", "com"]) + f"/images/search?q={q_enc}&first=1"
+        bing_async = "https://www." + host(["bing", ".", "com"]) + f"/images/async?q={q_enc}&first=1&count=10&mmasync=1"
         r = requests.get(
-            bing_url,
+            bing_async,
             headers={
                 "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
                 "Accept-Language": "en-US,en;q=0.9"
@@ -29,38 +29,45 @@ def search_image():
             timeout=6
         )
         found = re.findall(r'murl&quot;:&quot;(https?://[^&]+?)&quot;', r.text)
+        if not found:
+            found = re.findall(r'"murl":"(https?://[^"]+?)"', r.text)
         urls.extend(found[:8])
     except Exception as e:
-        errors.append(f"bing_err:{e}")
+        errors.append(f"bing_async_err:{e}")
 
     if not urls:
         try:
-            wiki_url = "https://" + host(["commons", ".", "wikimedia", ".", "org"]) + "/w/api.php"
+            q_enc = urllib.parse.quote(query)
+            bing_url = "https://www." + host(["bing", ".", "com"]) + f"/images/search?q={q_enc}&form=HDRSC2"
             r = requests.get(
-                wiki_url,
-                params={
-                    "action": "query",
-                    "generator": "search",
-                    "gsrsearch": f"filetype:bitmap {query}",
-                    "gsrnamespace": 6,
-                    "gsrlimit": 6,
-                    "prop": "imageinfo",
-                    "iiprop": "url",
-                    "iiurlwidth": 250,
-                    "format": "json"
+                bing_url,
+                headers={
+                    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+                    "Accept-Language": "en-US,en;q=0.9"
                 },
-                headers={"User-Agent": "SpikeRobloxBot/1.0 (https://roblox.com)"},
                 timeout=6
             )
-            if r.status_code == 200:
-                pages = r.json().get("query", {}).get("pages", {})
-                for p in pages.values():
-                    info = p.get("imageinfo", [{}])[0]
-                    u = info.get("thumburl") or info.get("url")
-                    if u:
-                        urls.append(u)
+            found = re.findall(r'murl&quot;:&quot;(https?://[^&]+?)&quot;', r.text)
+            if not found:
+                found = re.findall(r'"murl":"(https?://[^"]+?)"', r.text)
+            urls.extend(found[:8])
         except Exception as e:
-            errors.append(f"wiki_err:{e}")
+            errors.append(f"bing_err:{e}")
+
+    if not urls:
+        try:
+            q_enc = urllib.parse.quote(query)
+            yahoo_url = "https://images." + host(["search", ".", "yahoo", ".", "com"]) + f"/search/images?p={q_enc}"
+            r = requests.get(
+                yahoo_url,
+                headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"},
+                timeout=6
+            )
+            found = re.findall(r'"iurl":"(https?://[^"]+?)"', r.text)
+            for u in found[:8]:
+                urls.append(u.replace("\/", "/"))
+        except Exception as e:
+            errors.append(f"yahoo_err:{e}")
 
     for img_url in urls:
         try:
@@ -80,7 +87,7 @@ def search_image():
                     r, g, b = img.getpixel((x, y))
                     pixels.append(f"{r:02x}{g:02x}{b:02x}")
 
-            return jsonify({"status": "ok", "pixels": "".join(pixels), "size": size})
+            return jsonify({"status": "ok", "pixels": "".join(pixels), "size": size, "src": img_url})
         except Exception as e:
             errors.append(f"dl_err:{e}")
             continue
